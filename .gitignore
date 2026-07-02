@@ -5,3 +5,5 @@
 demo/**/build/
 demo/**/.gradle/
 demo/**/DerivedData/
+demo/**/local.properties
+demo/ios/*.xcodeproj/

@@ -1,0 +1,46 @@
+{
+  "feature": "counter",
+  "spec": "specs/counter.md",
+  "status": "complete",
+  "files": [
+    {
+      "ios": "Features/Counter/CounterView.swift",
+      "android": "features/counter/CounterScreen.kt",
+      "symbols": {
+        "ios": ["CounterView"],
+        "android": ["CounterScreen"]
+      }
+    },
+    {
+      "ios": "Features/Counter/CounterViewModel.swift",
+      "android": "features/counter/CounterViewModel.kt",
+      "symbols": {
+        "ios": ["CounterViewModel", "increment", "decrement", "reset"],
+        "android": ["CounterViewModel", "increment", "decrement", "reset"]
+      }
+    }
+  ],
+  "platform_specific": [],
+  "tests": [
+    {
+      "scenario": "increment_increases_count",
+      "ios":     { "file": "CounterViewModelTests.swift", "name": "testIncrementIncreasesCount" },
+      "android": { "file": "CounterViewModelTest.kt",     "name": "incrementIncreasesCount" }
+    },
+    {
+      "scenario": "decrement_decreases_count",
+      "ios":     { "file": "CounterViewModelTests.swift", "name": "testDecrementDecreasesCount" },
+      "android": { "file": "CounterViewModelTest.kt",     "name": "decrementDecreasesCount" }
+    },
+    {
+      "scenario": "decrement_clamps_at_zero",
+      "ios":     { "file": "CounterViewModelTests.swift", "name": "testDecrementClampsAtZero" },
+      "android": { "file": "CounterViewModelTest.kt",     "name": "decrementClampsAtZero" }
+    },
+    {
+      "scenario": "reset_returns_count_to_zero",
+      "ios":     { "file": "CounterViewModelTests.swift", "name": "testResetReturnsCountToZero" },
+      "android": { "file": "CounterViewModelTest.kt",     "name": "resetReturnsCountToZero" }
+    }
+  ]
+}
