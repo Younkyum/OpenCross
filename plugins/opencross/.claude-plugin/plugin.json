@@ -1,0 +1,9 @@
+{
+  "name": "opencross",
+  "version": "0.1.0",
+  "description": "Dual-native parity harness: implement features on iOS (SwiftUI) first, mirror them on Android (Jetpack Compose), and mechanically guarantee file/symbol/behavior-level parity via manifests, a Python verifier, and a Stop hook",
+  "author": {
+    "name": "younkyumjin"
+  },
+  "keywords": ["ios", "android", "swiftui", "jetpack-compose", "parity", "cross-platform"]
+}

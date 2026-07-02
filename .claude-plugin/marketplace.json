@@ -1,0 +1,18 @@
+{
+  "name": "opencross",
+  "owner": {
+    "name": "younkyumjin"
+  },
+  "metadata": {
+    "description": "Dual-native iOS/Android parity development harness for Claude Code",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "opencross",
+      "source": "./plugins/opencross",
+      "description": "Build features natively on iOS (SwiftUI) first, then mirror them on Android (Jetpack Compose) with machine-verified file/symbol/behavior parity",
+      "category": "development"
+    }
+  ]
+}

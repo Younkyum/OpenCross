@@ -1,0 +1,7 @@
+.omc/
+.opencross/
+.DS_Store
+*.xcuserdata*
+demo/**/build/
+demo/**/.gradle/
+demo/**/DerivedData/
