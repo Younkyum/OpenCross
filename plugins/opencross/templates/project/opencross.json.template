@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "verification_level": 3,
+  "ios": {
+    "root": "ios",
+    "app_name": "__APP_NAME__",
+    "scheme": "__APP_NAME__",
+    "source_dir": "ios/__APP_NAME__/Sources",
+    "test_dir": "ios/__APP_NAME__/Tests",
+    "simulator": "iPhone 17 Pro"
+  },
+  "android": {
+    "root": "android",
+    "module": "app",
+    "package": "__PACKAGE__",
+    "source_dir": "android/app/src/main/java/__PACKAGE_PATH__",
+    "test_dir": "android/app/src/test/java/__PACKAGE_PATH__"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "feature": "sample",
+  "spec": "specs/sample.md",
+  "status": "complete",
+  "files": [
+    {
+      "ios": "Features/Sample/SampleView.swift",
+      "android": "features/sample/SampleScreen.kt",
+      "symbols": {
+        "ios": ["SampleView"],
+        "android": ["SampleScreen", "SampleUiState"]
+      }
+    }
+  ],
+  "platform_specific": [],
+  "tests": [
+    {
+      "scenario": "sample_works",
+      "ios": {"file": "SampleViewModelTests.swift", "name": "testSampleWorks"},
+      "android": {"file": "SampleViewModelTest.kt", "name": "sampleWorks"}
+    }
+  ]
+}
