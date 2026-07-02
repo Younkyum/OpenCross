@@ -55,15 +55,33 @@ def load_manifests(project_dir, feature=None):
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _safe_join(base, untrusted_rel):
+    """Join *untrusted_rel* under *base*, refusing escapes.
+
+    .opencross.json and parity/*.json are repo-owned (potentially hostile)
+    files; absolute paths or ../ sequences must not reach outside the
+    project. pathlib drops the left operand entirely when the right side is
+    absolute, so resolve and containment-check explicitly.
+    Raises ValueError on escape.
+    """
+    base_resolved = pathlib.Path(base).resolve()
+    resolved = (base_resolved / untrusted_rel).resolve()
+    if resolved != base_resolved and base_resolved not in resolved.parents:
+        raise ValueError(
+            "unsafe path escapes project boundary: " + str(untrusted_rel)
+        )
+    return resolved
+
+
 def _source_paths(project_dir, config):
-    ios_src = pathlib.Path(project_dir) / config["ios"]["source_dir"]
-    android_src = pathlib.Path(project_dir) / config["android"]["source_dir"]
+    ios_src = _safe_join(project_dir, config["ios"]["source_dir"])
+    android_src = _safe_join(project_dir, config["android"]["source_dir"])
     return ios_src, android_src
 
 
 def _test_paths(project_dir, config):
-    ios_test = pathlib.Path(project_dir) / config["ios"]["test_dir"]
-    android_test = pathlib.Path(project_dir) / config["android"]["test_dir"]
+    ios_test = _safe_join(project_dir, config["ios"]["test_dir"])
+    android_test = _safe_join(project_dir, config["android"]["test_dir"])
     return ios_test, android_test
 
 
@@ -100,6 +118,7 @@ def _run_build(cmd, cwd, env):
             stderr=subprocess.STDOUT,
             text=True,
             env=env,
+            timeout=600,
         )
         if result.returncode != 0:
             lines = result.stdout.splitlines()
@@ -113,40 +132,44 @@ def _run_build(cmd, cwd, env):
 # Verification levels
 # ---------------------------------------------------------------------------
 
+def _join_pair(ios_base, android_base, entry, violations):
+    """Safely join an ios/android manifest entry under its base dirs.
+
+    Unsafe (escaping) paths append an unsafe_path violation and yield None
+    for that side, so callers simply skip the corresponding check.
+    """
+    ios_path = None
+    android_path = None
+    try:
+        ios_path = _safe_join(ios_base, entry["ios"])
+    except ValueError as exc:
+        violations.append({
+            "type": "unsafe_path", "platform": "ios", "detail": str(exc),
+        })
+    try:
+        android_path = _safe_join(android_base, entry["android"])
+    except ValueError as exc:
+        violations.append({
+            "type": "unsafe_path", "platform": "android", "detail": str(exc),
+        })
+    return ios_path, android_path
+
+
 def check_l1(project_dir, config, manifest):
     """L1: verify file existence for files[] and platform_specific[]."""
     violations = []
     ios_src, android_src = _source_paths(project_dir, config)
 
-    for entry in manifest.get("files", []):
-        ios_path = ios_src / entry["ios"]
-        android_path = android_src / entry["android"]
-        if not ios_path.exists():
+    for entry in manifest.get("files", []) + manifest.get("platform_specific", []):
+        ios_path, android_path = _join_pair(ios_src, android_src, entry, violations)
+        if ios_path is not None and not ios_path.exists():
             violations.append({
                 "type": "missing_file",
                 "platform": "ios",
                 "path": str(ios_path),
                 "relative": entry["ios"],
             })
-        if not android_path.exists():
-            violations.append({
-                "type": "missing_file",
-                "platform": "android",
-                "path": str(android_path),
-                "relative": entry["android"],
-            })
-
-    for entry in manifest.get("platform_specific", []):
-        ios_path = ios_src / entry["ios"]
-        android_path = android_src / entry["android"]
-        if not ios_path.exists():
-            violations.append({
-                "type": "missing_file",
-                "platform": "ios",
-                "path": str(ios_path),
-                "relative": entry["ios"],
-            })
-        if not android_path.exists():
+        if android_path is not None and not android_path.exists():
             violations.append({
                 "type": "missing_file",
                 "platform": "android",
@@ -163,11 +186,11 @@ def check_l2(project_dir, config, manifest):
     ios_src, android_src = _source_paths(project_dir, config)
 
     for entry in manifest.get("files", []):
-        ios_path = ios_src / entry["ios"]
-        android_path = android_src / entry["android"]
+        # unsafe paths were already reported by check_l1 — discard here
+        ios_path, android_path = _join_pair(ios_src, android_src, entry, [])
         symbols = entry.get("symbols", {})
 
-        if ios_path.exists():
+        if ios_path is not None and ios_path.exists():
             for sym in symbols.get("ios", []):
                 if not _symbol_present(ios_path, sym):
                     violations.append({
@@ -177,7 +200,7 @@ def check_l2(project_dir, config, manifest):
                         "symbol": sym,
                     })
 
-        if android_path.exists():
+        if android_path is not None and android_path.exists():
             for sym in symbols.get("android", []):
                 if not _symbol_present(android_path, sym):
                     violations.append({
@@ -200,8 +223,14 @@ def check_l3_static(project_dir, config, manifest):
         android_t = test_entry.get("android", {})
 
         if ios_t:
-            ios_file = ios_test_dir / ios_t["file"]
-            if ios_file.exists():
+            try:
+                ios_file = _safe_join(ios_test_dir, ios_t["file"])
+            except ValueError as exc:
+                violations.append({
+                    "type": "unsafe_path", "platform": "ios", "detail": str(exc),
+                })
+                ios_file = None
+            if ios_file is not None and ios_file.exists():
                 if not _symbol_present(ios_file, ios_t["name"]):
                     violations.append({
                         "type": "missing_test",
@@ -209,7 +238,7 @@ def check_l3_static(project_dir, config, manifest):
                         "file": str(ios_file),
                         "test": ios_t["name"],
                     })
-            else:
+            elif ios_file is not None:
                 violations.append({
                     "type": "missing_test_file",
                     "platform": "ios",
@@ -217,8 +246,14 @@ def check_l3_static(project_dir, config, manifest):
                 })
 
         if android_t:
-            android_file = android_test_dir / android_t["file"]
-            if android_file.exists():
+            try:
+                android_file = _safe_join(android_test_dir, android_t["file"])
+            except ValueError as exc:
+                violations.append({
+                    "type": "unsafe_path", "platform": "android", "detail": str(exc),
+                })
+                android_file = None
+            if android_file is not None and android_file.exists():
                 if not _symbol_present(android_file, android_t["name"]):
                     violations.append({
                         "type": "missing_test",
@@ -226,7 +261,7 @@ def check_l3_static(project_dir, config, manifest):
                         "file": str(android_file),
                         "test": android_t["name"],
                     })
-            else:
+            elif android_file is not None:
                 violations.append({
                     "type": "missing_test_file",
                     "platform": "android",
@@ -245,9 +280,20 @@ def run_l3_builds(project_dir, config):
     env = _build_env()
 
     # iOS: xcodebuild test
-    ios_root = pathlib.Path(project_dir) / config["ios"]["root"]
+    try:
+        ios_root = _safe_join(project_dir, config["ios"]["root"])
+        android_root = _safe_join(project_dir, config["android"]["root"])
+    except ValueError as exc:
+        return [{"type": "unsafe_path", "detail": str(exc)}]
     scheme = config["ios"]["scheme"]
     simulator = config["ios"].get("simulator", "iPhone 17 Pro")
+    if any(ch in simulator for ch in ",{}="):
+        # 쉼표 등은 -destination 파라미터 주입이 되므로 거부
+        return [{
+            "type": "unsafe_config",
+            "detail": "simulator name contains destination metacharacters: "
+                      + simulator,
+        }]
     xcode_cmd = [
         "xcodebuild", "test",
         "-scheme", scheme,
@@ -262,7 +308,6 @@ def run_l3_builds(project_dir, config):
         })
 
     # Android: ./gradlew :<module>:testDebugUnitTest
-    android_root = pathlib.Path(project_dir) / config["android"]["root"]
     module = config["android"]["module"]
     gradle_cmd = ["./gradlew", ":" + module + ":testDebugUnitTest"]
     ok, output = _run_build(gradle_cmd, android_root, env)
@@ -276,12 +321,14 @@ def run_l3_builds(project_dir, config):
     return violations
 
 
-def check_feature(project_dir, config, manifest, level, skip_builds=False):
-    """Return violation list for a single manifest at *level*."""
+def check_feature(project_dir, config, manifest, level):
+    """Return static violation list for a single manifest at *level*.
+
+    L3 builds are project-wide, not per-manifest — the caller runs
+    run_l3_builds() once after the static loop (never N times for N manifests).
+    """
     if level >= 3:
         violations = check_l3_static(project_dir, config, manifest)
-        if not skip_builds:
-            violations += run_l3_builds(project_dir, config)
     elif level >= 2:
         violations = check_l2(project_dir, config, manifest)
     else:
@@ -383,7 +430,11 @@ def run_hook_mode(project_dir):
         all_violations = {}
         for manifest in manifests:
             feature = manifest.get("feature", "unknown")
-            viols = check_l2(project_dir, config, manifest)
+            try:
+                viols = check_l2(project_dir, config, manifest)
+            except ValueError as exc:
+                # 악의적 config/manifest의 경로 탈출 — 위반으로 가시화
+                viols = [{"type": "unsafe_path", "detail": str(exc)}]
             if viols:
                 all_violations[feature] = viols
 
@@ -476,7 +527,8 @@ def main():
     )
     parser.add_argument(
         "--hook-mode", dest="hook_mode", action="store_true",
-        help="Stop-hook mode: output decision JSON, always exit 0",
+        help="Stop-hook mode: output decision JSON, always exit 0. "
+             "Ignores --level/--feature/--all — always L2 on all manifests",
     )
     parser.add_argument(
         "--skip-builds", dest="skip_builds", action="store_true",
@@ -504,6 +556,13 @@ def main():
 
     if args.feature:
         manifests = load_manifests(project_dir, args.feature)
+        if not manifests:
+            # 존재하지 않는 피처가 조용히 PASS 되면 안 됨 (거짓 안심 방지)
+            print(
+                "Error: parity/" + args.feature + ".json not found",
+                file=sys.stderr,
+            )
+            sys.exit(2)
     elif args.check_all:
         manifests = load_manifests(project_dir)
     else:
@@ -512,11 +571,18 @@ def main():
     all_violations = {}
     for manifest in manifests:
         feature = manifest.get("feature", "unknown")
-        viols = check_feature(
-            project_dir, config, manifest, args.level, args.skip_builds
-        )
+        try:
+            viols = check_feature(project_dir, config, manifest, args.level)
+        except ValueError as exc:
+            viols = [{"type": "unsafe_path", "detail": str(exc)}]
         if viols:
             all_violations[feature] = viols
+
+    # L3 빌드는 프로젝트 전역 — manifest 수와 무관하게 1회만 실행
+    if args.level >= 3 and not args.skip_builds and manifests:
+        build_viols = run_l3_builds(project_dir, config)
+        if build_viols:
+            all_violations["_builds"] = build_viols
 
     if not all_violations:
         if args.output_json:

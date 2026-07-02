@@ -21,7 +21,7 @@ You implement iOS **first**. Everything downstream — the Android mirror and th
 
 ## Output contract
 
-- Swift source under `<ios.source_dir>/Features/<Feature>/` split into `View/`, `ViewModel/`, `Models/` concerns (see procedure).
+- Swift source under `<ios.source_dir>/Features/<Feature>/` as a flat directory: `<Feature>View.swift`, `<Feature>ViewModel.swift`, and `<Feature>Models.swift` when domain types warrant their own file (see procedure).
 - XCTest files under `<ios.test_dir>/`, one `test`-prefixed method per spec scenario.
 - `parity/<feature>.json` written at the project root, with `status` set to `"ios-done"`.
 
@@ -77,9 +77,9 @@ If a symbol has no sensible Android equivalent, it belongs in `platform_specific
 1. **Read the spec fully.** Extract: state fields, actions (each maps to a ViewModel method), screens (each maps to a View), and the explicit list of test scenarios.
 2. **Read `.opencross.json`** to resolve `source_dir` / `test_dir` for both platforms.
 3. **Design the file layout** under `<ios.source_dir>/Features/<Feature>/`:
-   - `View/` — one SwiftUI `View` per screen.
-   - `ViewModel/` — the MVVM view model(s). Prefer `@Observable` (Swift 5.9+ Observation) if the project targets it; otherwise `ObservableObject` with `@Published`. Match whatever the existing template/codebase uses.
-   - `Models/` — plain value types (structs/enums) for domain state.
+   - `<Feature>View.swift` — one SwiftUI `View` per screen.
+   - `<Feature>ViewModel.swift` — the MVVM view model. Prefer `@Observable` (Swift 5.9+ Observation) if the project targets it; otherwise `ObservableObject` with `@Published`. Match whatever the existing template/codebase uses.
+   - `<Feature>Models.swift` — plain value types (structs/enums) for domain state, only when they don't fit naturally in the ViewModel file.
 4. **Implement.** Each spec action becomes a ViewModel method with a precise name. Keep the View thin (binding + layout only); put logic in the ViewModel.
 5. **Write XCTest tests** under `<ios.test_dir>/`: exactly one `test`-prefixed method per spec scenario, named in `testCamelCase`. Each test drives the ViewModel and asserts the resulting state.
 6. **Isolate platform-specific code** (haptics, biometrics, notifications, etc.) into its own file and declare it under `platform_specific[]`, not `files[]`.
@@ -99,7 +99,7 @@ If a symbol has no sensible Android equivalent, it belongs in `platform_specific
 ## Example
 
 **Good** — spec has one screen (Counter), three actions (increment/decrement/reset), one scenario (increment increases count):
-- Creates `Features/Counter/View/CounterView.swift`, `Features/Counter/ViewModel/CounterViewModel.swift`, `Features/Counter/Models/CounterState.swift`.
+- Creates `Features/Counter/CounterView.swift`, `Features/Counter/CounterViewModel.swift`.
 - `CounterViewModel` declares `increment()`, `decrement()`, `reset()`.
 - Writes `CounterViewModelTests.swift` with `testIncrementIncreasesCount()`.
 - Manifest lists real symbols, derives `CounterScreen.kt` / `incrementIncreasesCount` for Android, sets `status: "ios-done"`. Every listed iOS symbol is grep-verified present.

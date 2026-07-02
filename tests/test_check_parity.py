@@ -204,6 +204,105 @@ class TestHookModeViolations(FixtureCase):
         self.assertEqual(len(debt), 1, "같은 피처는 upsert 되어야 함 (누적 금지)")
 
 
+class TestHookModeEdgeCases(FixtureCase):
+    fixture = "fail_missing_symbol"
+
+    def test_unparseable_started_at_treated_as_stale(self):
+        self.write_state("not-a-date")
+        result = run_cli("--project-dir", str(self.project_dir), "--hook-mode")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload.get("decision"), "approve")
+        self.assertIn("stale", payload.get("systemMessage", ""))
+
+    def test_falsy_active_feature_takes_debt_path(self):
+        state_dir = self.project_dir / ".opencross"
+        state_dir.mkdir(exist_ok=True)
+        (state_dir / "state.json").write_text(
+            json.dumps({"active_feature": "", "started_at": "", "session_id": "x"}),
+            encoding="utf-8",
+        )
+        result = run_cli("--project-dir", str(self.project_dir), "--hook-mode")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload.get("decision"), "approve")
+        self.assertIsNotNone(self.read_debt())
+
+    def test_broken_config_hits_safety_net(self):
+        # 필수 키가 없는 config → 내부 KeyError → 안전망이 continue JSON 출력
+        (self.project_dir / ".opencross.json").write_text(
+            '{"version": 1}', encoding="utf-8",
+        )
+        result = run_cli("--project-dir", str(self.project_dir), "--hook-mode")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload.get("continue"))
+
+
+class TestPathEscapeHardening(FixtureCase):
+    fixture = "pass_project"
+
+    def _set_ios_source_dir(self, value):
+        config_path = self.project_dir / ".opencross.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        config["ios"]["source_dir"] = value
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    def test_absolute_source_dir_reported_not_read(self):
+        self._set_ios_source_dir("/")
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("unsafe_path", types)
+
+    def test_dotdot_source_dir_reported(self):
+        self._set_ios_source_dir("../../..")
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+
+    def test_escaping_manifest_entry_reported(self):
+        manifest_path = self.project_dir / "parity" / "sample.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["files"][0]["ios"] = "/etc/hosts"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "1", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("unsafe_path", types)
+
+    def test_hook_mode_escape_visible_as_violation(self):
+        self._set_ios_source_dir("/")
+        result = run_cli("--project-dir", str(self.project_dir), "--hook-mode")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        # 평시(활성 파이프라인 없음) → debt로 기록되고 approve
+        self.assertEqual(payload.get("decision"), "approve")
+
+    def test_nonexistent_feature_exits_2(self):
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--feature", "ghost", "--level", "1",
+        )
+        self.assertEqual(result.returncode, 2, "존재하지 않는 피처가 PASS 되면 안 됨")
+
+    def test_simulator_metacharacters_rejected(self):
+        import importlib.util
+        spec_mod = importlib.util.spec_from_file_location("check_parity", str(SCRIPT))
+        cp = importlib.util.module_from_spec(spec_mod)
+        spec_mod.loader.exec_module(cp)
+        config = json.loads(
+            (self.project_dir / ".opencross.json").read_text(encoding="utf-8"))
+        config["ios"]["simulator"] = "iPhone,arch=x86_64"
+        viols = cp.run_l3_builds(str(self.project_dir), config)
+        self.assertEqual(viols[0]["type"], "unsafe_config")
+
+
 class TestParityHookShellWrapper(FixtureCase):
     fixture = "fail_missing_symbol"
 

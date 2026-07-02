@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # env.sh — source this file to apply JAVA_HOME / ANDROID_HOME fallbacks.
+# NOTE: check_parity.py의 _build_env()가 같은 폴백 경로를 파이썬 쪽에 중복 보유한다.
+# 경로를 바꾸면 두 곳을 함께 수정할 것.
 # Used by OpenCross scripts that run L3 builds (xcodebuild / gradlew).
 #
 # Usage:
