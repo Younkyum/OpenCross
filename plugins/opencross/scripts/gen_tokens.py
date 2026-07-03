@@ -121,13 +121,29 @@ def generate_swift(tokens):
     return "\n".join(lines) + "\n"
 
 
-def generate_kotlin(tokens):
+def kotlin_package(config):
+    """Derive the Kotlin package for DesignTokens.kt from project config.
+
+    <android.package>.<android_designsystem_dir with / -> .>, e.g.
+    com.opencross.demoapp.designsystem. Both gen_tokens and check_parity's
+    token_drift comparison MUST use this same derivation.
+    """
+    design = config.get("design", {})
+    ds_dir = design.get("android_designsystem_dir", "designsystem")
+    return config["android"]["package"] + "." + ds_dir.replace("/", ".")
+
+
+def generate_kotlin(tokens, package_name=None):
     """Return DesignTokens.kt content as a string.
 
     Colors use ARGB 0xFFRRGGBB format for Compose Color().
+    When *package_name* is given, a `package` declaration is emitted after
+    the generated-file header (Kotlin requires it before imports).
     """
-    lines = [
-        GENERATED_HEADER,
+    lines = [GENERATED_HEADER]
+    if package_name:
+        lines += ["package " + package_name, ""]
+    lines += [
         "import androidx.compose.ui.graphics.Color",
         "import androidx.compose.ui.unit.dp",
         "import androidx.compose.ui.unit.sp",
@@ -246,7 +262,7 @@ def main():
     kotlin_path = android_src / android_ds_dir / "DesignTokens.kt"
 
     swift_content = generate_swift(tokens)
-    kotlin_content = generate_kotlin(tokens)
+    kotlin_content = generate_kotlin(tokens, kotlin_package(config))
 
     if args.check:
         drift = False

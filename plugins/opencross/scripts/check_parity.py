@@ -542,7 +542,7 @@ def _check_token_drift(project_dir, config, design):
     kotlin_path = android_src / android_ds_dir / "DesignTokens.kt"
 
     swift_expected = gt.generate_swift(tokens)
-    kotlin_expected = gt.generate_kotlin(tokens)
+    kotlin_expected = gt.generate_kotlin(tokens, gt.kotlin_package(config))
 
     for path, expected, platform in [
         (swift_path, swift_expected, "ios"),

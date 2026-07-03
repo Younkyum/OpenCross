@@ -9,7 +9,7 @@ When you request a feature, OpenCross implements it on iOS (SwiftUI) first and t
 ## Install
 
 ```
-/plugin marketplace add younkyumjin/OpenCross
+/plugin marketplace add Younkyum/OpenCross
 /plugin install opencross@opencross
 ```
 

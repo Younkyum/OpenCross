@@ -9,7 +9,7 @@ iOS와 Android를 **모두 네이티브로**, 그러나 **하나의 구조로** 
 ## 설치
 
 ```
-/plugin marketplace add younkyumjin/OpenCross
+/plugin marketplace add Younkyum/OpenCross
 /plugin install opencross@opencross
 ```
 
