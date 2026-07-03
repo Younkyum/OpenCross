@@ -38,9 +38,20 @@ iOS와 Android를 **모두 네이티브로**, 그러나 **하나의 구조로** 
 
 | 레벨 | 검사 내용 | 실행 시점 |
 |---|---|---|
-| L1 | manifest에 선언된 파일이 양쪽에 존재 | 항상 |
+| L1 | manifest에 선언된 파일이 양쪽에 존재 + 미신고 파일 검출 | 항상 |
 | L2 | L1 + 타입·함수 심볼이 양쪽 파일에 존재 (단어 경계 매칭) | Stop 훅 (밀리초) |
 | L3 | L2 + 동일 시나리오 테스트명 존재 + `xcodebuild test`·`gradlew test` 실제 통과 | `/opencross:feature` 게이트 |
+
+### 파일 분류 — "비대칭은 허용하되, 선언되지 않은 비대칭만 잡는다"
+
+| manifest 분류 | 의미 | 검사 |
+|---|---|---|
+| `files[]` | 완전 대칭 (구조+심볼+테스트) | 양쪽 존재 + 심볼 + 테스트 |
+| `platform_specific[]` | 구조는 대응, 내용은 플랫폼 고유 (햅틱 ↔ 햅틱) | 양쪽 존재만 |
+| `platform_only[]` | 한쪽에만 정당하게 존재 (WidgetKit, Live Activities 등) | 해당 쪽 존재 + **reason 필수** |
+| 어디에도 없는 파일 | 우연한 드리프트 | `undeclared_file` 위반 |
+
+`platform_only`의 reason 타당성("정말 플랫폼 고유인가, 패리티 회피인가")은 parity-auditor가 감사합니다. 미신고 검사 범위는 피처 디렉토리(iOS `Features/`, Android `features/`)의 소스 파일이며, 스캐폴딩(App.swift, MainActivity.kt 등)은 대상이 아닙니다.
 
 ### 하이브리드 강제
 

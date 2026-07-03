@@ -6,7 +6,7 @@ description: Run the OpenCross dual-native parity pipeline for one feature — s
 # OpenCross: Feature Pipeline
 
 You orchestrate the full parity pipeline for a single feature. iOS is implemented first and authors
-the binding `parity/<feature>.json` manifest; Android mirrors it; three mechanical gates plus a
+the binding `parity/<feature>.json` manifest (`files[]` fully symmetric, `platform_specific[]` structurally paired, `platform_only[]` one-sided with a mandatory reason — any feature source file outside these three buckets fails the gate as `undeclared_file`); Android mirrors it; three mechanical gates plus a
 semantic audit enforce parity; the whole change lands as one atomic commit.
 
 Write your own reasoning in English. Address the **user** in the user's own language.

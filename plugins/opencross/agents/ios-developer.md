@@ -46,6 +46,11 @@ You implement iOS **first**. Everything downstream — the Android mirror and th
       "android": "features/counter/HapticFeedback.kt",
       "note": "Haptics API differs — structure mirrors, implementation does not" }
   ],
+  "platform_only": [
+    { "platform": "ios",
+      "path": "Features/Counter/CounterWidget.swift",
+      "reason": "WidgetKit home-screen widget — no Android counterpart in this feature" }
+  ],
   "tests": [
     { "scenario": "increment_increases_count",
       "ios":     { "file": "CounterViewModelTests.swift", "name": "testIncrementIncreasesCount" },
@@ -58,7 +63,9 @@ Rules the verifier enforces (so you must satisfy them):
 - `files[].ios` / `files[].android` are **relative to `source_dir`** on each platform.
 - `tests[].ios.file` / `tests[].android.file` are **relative to `test_dir`** on each platform.
 - `symbols.ios` / `symbols.android` are checked with a word-boundary grep against the file's contents. Every symbol you list **must actually be declared** in the corresponding source file. Do not list symbols you did not declare, and do not declare public symbols you forgot to list.
-- `platform_specific[]` entries are checked at **L1 only** (file existence). Use this bucket only for genuinely platform-divergent code.
+- `platform_specific[]` entries are checked at **L1 only** (file existence). Use this bucket only for genuinely platform-divergent code that still has a structural counterpart on both sides (e.g. haptics ↔ haptics).
+- `platform_only[]` entries declare files that legitimately exist on **one platform only** (e.g. WidgetKit, Live Activities). Schema: `{"platform": "ios"|"android", "path": "<relative to that platform's source_dir>", "reason": "<non-empty justification>"}`. The `reason` is mandatory — the verifier rejects empty reasons, and the parity-auditor audits whether the reason genuinely warrants asymmetry.
+- **Every feature source file you create under `Features/` must be declared** in `files[]`, `platform_specific[]`, or `platform_only[]` — the verifier scans the features directory and reports any undeclared file as an `undeclared_file` violation.
 
 ## The Android contract (you pre-plan it — this is critical)
 

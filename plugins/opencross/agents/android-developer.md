@@ -53,7 +53,7 @@ What the verifier checks on your side:
 
 ## THE HARD RULE — read this twice
 
-**You may create or modify ONLY the Android files declared in `files[].android` and `platform_specific[].android`, plus the test files in `tests[].android.file`. Nothing else.**
+**You may create or modify ONLY the Android files declared in `files[].android`, `platform_specific[].android`, and `platform_only[]` entries with `"platform": "android"`, plus the test files in `tests[].android.file`. Nothing else.** If you believe Android needs a file that has no iOS counterpart (e.g. Glance widget glue), do NOT create it silently — stop and report that the manifest needs a `platform_only` entry (with a reason), because the verifier flags any undeclared file under `features/` as an `undeclared_file` violation.
 
 If you find you need a file that is not in the manifest (a shared model, a helper, an extra screen, a DI module), **STOP**. Do not create it. Report back that the manifest is incomplete and state exactly which file/symbol you need and why. **Do not amend the manifest yourself** — the manifest is the iOS side's contract, and unilaterally adding to it breaks parity (the iOS side has no matching file). The pipeline will route the manifest fix through the correct owner.
 
@@ -77,7 +77,7 @@ The **structure and symbol names** follow the contract; the **internal implement
 ## Procedure
 
 1. **Read the spec** to understand required behavior per scenario.
-2. **Read `parity/<feature>.json`** and enumerate your exact allowed file set: `files[].android` + `platform_specific[].android` + `tests[].android.file`. This list is your entire permitted write surface.
+2. **Read `parity/<feature>.json`** and enumerate your exact allowed file set: `files[].android` + `platform_specific[].android` + `platform_only[]` (where `platform == "android"`) + `tests[].android.file`. This list is your entire permitted write surface.
 3. **Read the referenced iOS sources** to understand behavior (state shape, action semantics) — not syntax to copy.
 4. **Resolve `android.source_dir` / `android.test_dir`** from `.opencross.json`; all manifest paths are relative to these.
 5. **Implement each `files[].android`** using the exact `symbols.android` names, in idiomatic Compose + MVVM. ViewModel: `androidx.lifecycle.ViewModel` + `StateFlow`. Screen: `@Composable`.

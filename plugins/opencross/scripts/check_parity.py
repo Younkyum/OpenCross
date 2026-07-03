@@ -155,10 +155,111 @@ def _join_pair(ios_base, android_base, entry, violations):
     return ios_path, android_path
 
 
-def check_l1(project_dir, config, manifest):
-    """L1: verify file existence for files[] and platform_specific[]."""
+def check_platform_only(project_dir, config, manifest):
+    """platform_only[]: 한쪽 플랫폼에만 정당하게 존재하는 파일의 선언 검증.
+
+    선언된 쪽에 파일이 실존해야 하고, reason이 비어 있으면 안 된다
+    (기계는 존재만 확인하고, reason의 타당성은 parity-auditor가 감사한다).
+    """
     violations = []
     ios_src, android_src = _source_paths(project_dir, config)
+    bases = {"ios": ios_src, "android": android_src}
+
+    for entry in manifest.get("platform_only", []):
+        platform = entry.get("platform")
+        rel = entry.get("path", "")
+        if platform not in bases:
+            violations.append({
+                "type": "invalid_manifest",
+                "detail": "platform_only.platform must be 'ios' or 'android', got: "
+                          + repr(platform),
+            })
+            continue
+        if not (entry.get("reason") or "").strip():
+            violations.append({
+                "type": "missing_reason",
+                "platform": platform,
+                "path": rel,
+                "detail": "platform_only entry requires a non-empty reason",
+            })
+        try:
+            resolved = _safe_join(bases[platform], rel)
+        except ValueError as exc:
+            violations.append({
+                "type": "unsafe_path", "platform": platform, "detail": str(exc),
+            })
+            continue
+        if not resolved.exists():
+            violations.append({
+                "type": "missing_file",
+                "platform": platform,
+                "path": str(resolved),
+                "relative": rel,
+            })
+    return violations
+
+
+def _declared_paths(manifests):
+    """모든 manifest가 선언한 플랫폼별 소스 경로 집합."""
+    declared = {"ios": set(), "android": set()}
+    for manifest in manifests:
+        entries = manifest.get("files", []) + manifest.get("platform_specific", [])
+        for entry in entries:
+            for platform in ("ios", "android"):
+                if entry.get(platform):
+                    declared[platform].add(entry[platform])
+        for entry in manifest.get("platform_only", []):
+            platform = entry.get("platform")
+            if platform in declared and entry.get("path"):
+                declared[platform].add(entry["path"])
+    return declared
+
+
+def check_undeclared(project_dir, config, manifests):
+    """피처 디렉토리에서 어떤 manifest에도 선언되지 않은 소스 파일 검출.
+
+    프로젝트 전역 검사 — 선언 집합은 항상 전체 manifest에서 모은다.
+    스캔 범위는 피처 코드 컨벤션 디렉토리(iOS Features/, Android features/)의
+    .swift/.kt 파일만이며, 스캐폴딩(App.swift, MainActivity.kt 등)은 그 밖에
+    있으므로 대상이 아니다.
+    """
+    violations = []
+    ios_src, android_src = _source_paths(project_dir, config)
+    declared = _declared_paths(manifests)
+    scan_specs = [
+        ("ios", ios_src, config["ios"].get("features_dir", "Features"), ".swift"),
+        ("android", android_src,
+         config["android"].get("features_dir", "features"), ".kt"),
+    ]
+    for platform, src, features_dir, ext in scan_specs:
+        try:
+            features_root = _safe_join(src, features_dir)
+        except ValueError as exc:
+            violations.append({
+                "type": "unsafe_path", "platform": platform, "detail": str(exc),
+            })
+            continue
+        if not features_root.is_dir():
+            continue
+        for found in sorted(features_root.rglob("*" + ext)):
+            rel = found.relative_to(src).as_posix()
+            if rel not in declared[platform]:
+                violations.append({
+                    "type": "undeclared_file",
+                    "platform": platform,
+                    "relative": rel,
+                    "detail": "not declared in any manifest "
+                              "(files / platform_specific / platform_only)",
+                })
+    return violations
+
+
+def check_l1(project_dir, config, manifest):
+    """L1: verify file existence for files[], platform_specific[], platform_only[]."""
+    violations = []
+    ios_src, android_src = _source_paths(project_dir, config)
+
+    violations += check_platform_only(project_dir, config, manifest)
 
     for entry in manifest.get("files", []) + manifest.get("platform_specific", []):
         ios_path, android_path = _join_pair(ios_src, android_src, entry, violations)
@@ -404,6 +505,17 @@ def format_violations_text(violations_by_feature):
                     "  - 테스트 없음: [" + v.get("platform", "") + "] "
                     + v.get("test", v.get("path", ""))
                 )
+            elif vtype == "undeclared_file":
+                lines.append(
+                    "  - 미신고 파일: [" + v.get("platform", "") + "] "
+                    + v.get("relative", "")
+                    + " (manifest의 files/platform_specific/platform_only에 선언 필요)"
+                )
+            elif vtype == "missing_reason":
+                lines.append(
+                    "  - reason 누락: [" + v.get("platform", "") + "] "
+                    + v.get("path", "") + " (platform_only는 사유 필수)"
+                )
             elif vtype == "build_failure":
                 lines.append(
                     "  - 빌드 실패: [" + v.get("platform", "") + "]\n"
@@ -437,6 +549,13 @@ def run_hook_mode(project_dir):
                 viols = [{"type": "unsafe_path", "detail": str(exc)}]
             if viols:
                 all_violations[feature] = viols
+
+        try:
+            undeclared = check_undeclared(project_dir, config, manifests)
+        except ValueError as exc:
+            undeclared = [{"type": "unsafe_path", "detail": str(exc)}]
+        if undeclared:
+            all_violations["_undeclared"] = undeclared
 
         if not all_violations:
             print(json.dumps({"continue": True, "suppressOutput": True}))
@@ -577,6 +696,17 @@ def main():
             viols = [{"type": "unsafe_path", "detail": str(exc)}]
         if viols:
             all_violations[feature] = viols
+
+    # 미신고 파일 검사는 프로젝트 전역 — 선언 집합은 --feature와 무관하게
+    # 전체 manifest에서 모은다 (한쪽에만 슬쩍 생긴 파일 = 드리프트 검출)
+    try:
+        undeclared = check_undeclared(
+            project_dir, config, load_manifests(project_dir)
+        )
+    except ValueError as exc:
+        undeclared = [{"type": "unsafe_path", "detail": str(exc)}]
+    if undeclared:
+        all_violations["_undeclared"] = undeclared
 
     # L3 빌드는 프로젝트 전역 — manifest 수와 무관하게 1회만 실행
     if args.level >= 3 and not args.skip_builds and manifests:

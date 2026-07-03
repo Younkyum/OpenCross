@@ -303,6 +303,108 @@ class TestPathEscapeHardening(FixtureCase):
         self.assertEqual(viols[0]["type"], "unsafe_config")
 
 
+class TestPlatformOnlyAndUndeclared(FixtureCase):
+    fixture = "pass_project"
+
+    def _manifest(self):
+        return self.project_dir / "parity" / "sample.json"
+
+    def _edit_manifest(self, mutate):
+        manifest = json.loads(self._manifest().read_text(encoding="utf-8"))
+        mutate(manifest)
+        self._manifest().write_text(json.dumps(manifest), encoding="utf-8")
+
+    def _add_ios_feature_file(self, rel, content="struct Extra {}\n"):
+        path = self.project_dir / "ios" / "DemoApp" / "Sources" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return rel
+
+    def test_declared_platform_only_passes(self):
+        rel = self._add_ios_feature_file("Features/Sample/WidgetSupport.swift")
+        self._edit_manifest(lambda m: m.update(platform_only=[{
+            "platform": "ios", "path": rel,
+            "reason": "WidgetKit requires an iOS-only entry point",
+        }]))
+        result = run_cli("--project-dir", str(self.project_dir), "--all", "--level", "2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_platform_only_missing_file_detected(self):
+        self._edit_manifest(lambda m: m.update(platform_only=[{
+            "platform": "ios", "path": "Features/Sample/Ghost.swift",
+            "reason": "declared but absent",
+        }]))
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "1", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("missing_file", types)
+
+    def test_platform_only_requires_reason(self):
+        rel = self._add_ios_feature_file("Features/Sample/WidgetSupport.swift")
+        self._edit_manifest(lambda m: m.update(platform_only=[{
+            "platform": "ios", "path": rel, "reason": "  ",
+        }]))
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "1", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("missing_reason", types)
+
+    def test_undeclared_feature_file_detected(self):
+        self._add_ios_feature_file("Features/Sample/Sneaky.swift")
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "1", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        undeclared = payload["violations"].get("_undeclared", [])
+        self.assertTrue(any(
+            v["type"] == "undeclared_file"
+            and v["relative"] == "Features/Sample/Sneaky.swift"
+            for v in undeclared))
+
+    def test_declaring_platform_only_clears_undeclared(self):
+        rel = self._add_ios_feature_file("Features/Sample/Sneaky.swift")
+        self._edit_manifest(lambda m: m.update(platform_only=[{
+            "platform": "ios", "path": rel, "reason": "legit iOS-only helper",
+        }]))
+        result = run_cli("--project-dir", str(self.project_dir), "--all", "--level", "1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_feature_scoped_check_still_catches_undeclared(self):
+        # --feature로 좁혀도 미신고 검사는 프로젝트 전역이어야 한다
+        self._add_ios_feature_file("Features/Other/Stray.swift")
+        result = run_cli(
+            "--project-dir", str(self.project_dir),
+            "--feature", "sample", "--level", "1", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertIn("_undeclared", payload["violations"])
+
+    def test_hook_mode_records_undeclared_as_debt(self):
+        self._add_ios_feature_file("Features/Sample/Sneaky.swift")
+        result = run_cli("--project-dir", str(self.project_dir), "--hook-mode")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload.get("decision"), "approve")
+        debt = self.read_debt()
+        self.assertIsNotNone(debt)
+        self.assertIn("_undeclared", debt)
+
+    def test_scaffolding_outside_features_dir_ignored(self):
+        # App.swift 등 Features/ 밖 스캐폴딩은 미신고 대상이 아니다
+        path = self.project_dir / "ios" / "DemoApp" / "Sources" / "App.swift"
+        path.write_text("@main struct App {}\n", encoding="utf-8")
+        result = run_cli("--project-dir", str(self.project_dir), "--all", "--level", "1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 class TestParityHookShellWrapper(FixtureCase):
     fixture = "fail_missing_symbol"
 

@@ -16,7 +16,7 @@ You are strictly **read-only**. You do not have Write or Edit. You diagnose and 
 1. **State-transition equivalence** — for the same action, do both platforms produce the same state change? e.g. iOS `increment()` does `count += 1` but Android `increment()` does `count += step` where `step` defaults to 2. Symbols match; behavior does not.
 2. **Missing spec scenarios** — does the spec describe behavior that one platform implements and the other silently drops or handles differently (even if both have a passing test with the contracted name)?
 3. **Edge-case asymmetry** — empty lists, nulls/nil, boundary values, error handling. e.g. iOS `decrement()` clamps at zero, Android goes negative; or iOS shows an error state on failure, Android swallows it.
-4. **`platform_specific` abuse** — a pair placed in `platform_specific[]` (which is only L1-checked) that could and should have been symmetric `files[]` code. Flag when `platform_specific` is used as an escape hatch to dodge real parity, not because the platform APIs genuinely diverge.
+4. **`platform_specific` / `platform_only` abuse** — a pair placed in `platform_specific[]` (which is only L1-checked) that could and should have been symmetric `files[]` code, or a `platform_only[]` entry whose `reason` does not genuinely justify one-sided existence (e.g. "helper" is not a reason; "WidgetKit has no Android counterpart" is). Flag when either bucket is used as an escape hatch to dodge real parity, not because the platform APIs genuinely diverge.
 
 ## Inputs
 
