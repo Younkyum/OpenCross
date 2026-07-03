@@ -6,30 +6,15 @@ struct CounterView: View {
     var body: some View {
         VStack(spacing: 32) {
             Text("\(viewModel.count)")
-                .font(.system(size: 80, weight: .bold, design: .rounded))
+                .font(DesignTokens.Typography.display)
+                .foregroundColor(DesignTokens.Color.onBackground)
 
             HStack(spacing: 24) {
-                Button("−") {
-                    viewModel.decrement()
-                }
-                .font(.title)
-                .frame(width: 60, height: 60)
-                .background(Color.secondary.opacity(0.15))
-                .clipShape(Circle())
-
-                Button("+") {
-                    viewModel.increment()
-                }
-                .font(.title)
-                .frame(width: 60, height: 60)
-                .background(Color.accentColor.opacity(0.15))
-                .clipShape(Circle())
+                OXButton(title: "−", action: { viewModel.decrement() })
+                OXButton(title: "+", action: { viewModel.increment() })
             }
 
-            Button("Reset") {
-                viewModel.reset()
-            }
-            .font(.headline)
+            OXButton(title: "Reset", action: { viewModel.reset() })
         }
         .padding()
     }

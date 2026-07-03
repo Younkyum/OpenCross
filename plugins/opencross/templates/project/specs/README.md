@@ -1,5 +1,5 @@
-# 스펙 작성 규칙
+# Spec authoring rules
 
-1. 파일명은 피처 이름과 동일하게 작성한다 (예: `counter.md`).
-2. 플랫폼 중립으로 작성한다 — 상태, 액션, 화면, 테스트 시나리오 목록만 포함하며 플랫폼별 API를 언급하지 않는다.
-3. 테스트 시나리오는 `given / when / then` 형식으로 하나씩 열거하고, 각 시나리오에 고유한 이름을 붙인다 (예: `increment_increases_count`).
+1. Name the file after the feature (e.g. `counter.md`).
+2. Keep it platform-neutral — include only state, actions, screens, and the list of test scenarios; do not mention platform-specific APIs.
+3. List test scenarios one per line in `given / when / then` form, and give each scenario a unique name (e.g. `increment_increases_count`).

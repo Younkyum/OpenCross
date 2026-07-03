@@ -1,86 +1,134 @@
 # OpenCross
 
-iOS와 Android를 **모두 네이티브로**, 그러나 **하나의 구조로** 개발하는 Claude Code 플러그인.
+A Claude Code plugin for building iOS and Android **both fully native**, yet **from a single structure**.
 
-피처를 요구하면 iOS(SwiftUI)로 우선 구현하고, 그 산출물인 **parity manifest**를 계약 삼아 Android(Jetpack Compose)를 파일 구조·심볼·동작(테스트) 수준까지 동일하게 미러링합니다. 동일성은 에이전트의 성실함이 아니라 **기계 검증**(Python 검증기 + Stop 훅)으로 담보됩니다.
+Read in other languages: [한국어](README.ko.md)
 
-## 설치
+When you request a feature, OpenCross implements it on iOS (SwiftUI) first and treats the resulting **parity manifest** as a contract to mirror the feature on Android (Jetpack Compose) down to file structure, symbols, and behavior (tests). Equivalence is guaranteed not by the agents' diligence but by **mechanical verification** (a Python verifier + a Stop hook).
+
+## Install
 
 ```
 /plugin marketplace add younkyumjin/OpenCross
 /plugin install opencross@opencross
 ```
 
-로컬 저장소에서 직접 설치하려면 경로로도 됩니다: `claude plugin marketplace add <이 저장소 경로>`
+To install directly from a local checkout, a path also works: `claude plugin marketplace add <path to this repo>`
 
-## 사용법
+## Usage
 
-| 명령 | 설명 |
+| Command | Description |
 |---|---|
-| `/opencross:init` | 빈 폴더면 iOS+Android 모노레포 스캐폴딩(greenfield), 기존 앱 페어면 구조를 분석해 `.opencross.json` 역생성(adopt) |
-| `/opencross:feature <이름>` | 피처 파이프라인 전체: 스펙 → iOS 구현 → 게이트A → Android 미러링 → 게이트B → 패리티 게이트C → 의미론 감사 → 원자 커밋 |
-| `/opencross:verify [피처]` | 패리티 수동 검사·보고 (기본 전체, 레벨은 설정값) |
-| `/opencross:debt` | 패리티 부채 조회·해소 (시차 출시 등으로 어긋난 항목 관리) |
+| `/opencross:init` | Scaffold an iOS+Android monorepo when the folder is empty (greenfield), or analyze an existing app pair and reverse-generate `.opencross.json` (adopt) |
+| `/opencross:feature <name>` | The full feature pipeline: spec → iOS implementation → gate A → Android mirror → gate B → parity gate C → semantic audit → optional design gate D → atomic commit |
+| `/opencross:verify [feature]` | Manual parity check and report (all features by default; level from config) |
+| `/opencross:debt` | View and resolve parity debt (managing items left out of sync, e.g. by staggered releases) |
 
-## 아키텍처
+## Architecture
 
 ```
-피처 요구
-  └─ specs/<feature>.md          플랫폼 중립 스펙 (진실의 원천)
-       └─ ios-developer          SwiftUI+MVVM 구현 + XCTest
-            └─ parity/<feature>.json    ← iOS의 산출물이자 Android의 계약
-                 └─ android-developer   Compose+MVVM 미러링 (manifest 외 파일 생성 금지)
-                      └─ check_parity   L1 파일 / L2 심볼 / L3 테스트 실행
-                           └─ parity-auditor  의미론 감사 (기계가 못 잡는 동작 차이)
+feature request
+  └─ specs/<feature>.md          platform-neutral spec (source of truth)
+       └─ ios-developer          SwiftUI+MVVM implementation + XCTest
+            └─ parity/<feature>.json    ← iOS's output and Android's contract
+                 └─ android-developer   Compose+MVVM mirror (no files outside the manifest)
+                      └─ check_parity   L1 files / L2 symbols / L3 test execution
+                           └─ parity-auditor  semantic audit (behavioral differences machines miss)
 ```
 
-### 검증 수준
+### Verification levels
 
-| 레벨 | 검사 내용 | 실행 시점 |
+| Level | What it checks | When it runs |
 |---|---|---|
-| L1 | manifest에 선언된 파일이 양쪽에 존재 + 미신고 파일 검출 | 항상 |
-| L2 | L1 + 타입·함수 심볼이 양쪽 파일에 존재 (단어 경계 매칭) | Stop 훅 (밀리초) |
-| L3 | L2 + 동일 시나리오 테스트명 존재 + `xcodebuild test`·`gradlew test` 실제 통과 | `/opencross:feature` 게이트 |
+| L1 | Files declared in the manifest exist on both sides + undeclared-file detection | Always |
+| L2 | L1 + type/function symbols exist in both files (word-boundary matching) | Stop hook (milliseconds) |
+| L3 | L2 + matching-scenario test names exist + `xcodebuild test` / `gradlew test` actually pass | `/opencross:feature` gate |
 
-### 파일 분류 — "비대칭은 허용하되, 선언되지 않은 비대칭만 잡는다"
+### File classification — "asymmetry is allowed, but only undeclared asymmetry is caught"
 
-| manifest 분류 | 의미 | 검사 |
+| manifest bucket | Meaning | Check |
 |---|---|---|
-| `files[]` | 완전 대칭 (구조+심볼+테스트) | 양쪽 존재 + 심볼 + 테스트 |
-| `platform_specific[]` | 구조는 대응, 내용은 플랫폼 고유 (햅틱 ↔ 햅틱) | 양쪽 존재만 |
-| `platform_only[]` | 한쪽에만 정당하게 존재 (WidgetKit, Live Activities 등) | 해당 쪽 존재 + **reason 필수** |
-| 어디에도 없는 파일 | 우연한 드리프트 | `undeclared_file` 위반 |
+| `files[]` | Fully symmetric (structure + symbols + tests) | Both exist + symbols + tests |
+| `platform_specific[]` | Structure corresponds, contents are platform-specific (haptics ↔ haptics) | Both exist only |
+| `platform_only[]` | Legitimately exists on one platform only (WidgetKit, Live Activities, etc.) | That side exists + **reason required** |
+| A file in neither | Accidental drift | `undeclared_file` violation |
 
-`platform_only`의 reason 타당성("정말 플랫폼 고유인가, 패리티 회피인가")은 parity-auditor가 감사합니다. 미신고 검사 범위는 피처 디렉토리(iOS `Features/`, Android `features/`)의 소스 파일이며, 스캐폴딩(App.swift, MainActivity.kt 등)은 대상이 아닙니다.
+The validity of a `platform_only` reason ("is it genuinely platform-specific, or is it dodging parity?") is audited by parity-auditor. The undeclared-file scan covers source files under the feature directories (iOS `Features/`, Android `features/`); scaffolding (App.swift, MainActivity.kt, etc.) is out of scope.
 
-### 하이브리드 강제
+## Design parity (v0.3)
 
-- **파이프라인 중** (`.opencross/state.json` 활성): 패리티 위반 시 Stop 훅이 세션 종료를 **블로킹**하고 수정을 지시합니다.
-- **평상시**: 위반을 `.opencross/parity-debt.json`에 기록하고 경고만 — 의도적 시차 출시(iOS 먼저)를 허용합니다. `/opencross:debt`로 해소합니다.
-- **타 프로젝트**: `.opencross.json`이 없으면 훅은 조용히 통과합니다(no-op).
-- **복구**: 세션이 비정상 종료돼 state가 남으면 2시간 후 자동으로 stale 처리됩니다. 즉시 풀려면 `.opencross/state.json`을 삭제하세요.
+The same philosophy as code parity, applied to design: **design values cannot live outside tokens, UI cannot be assembled outside components, and assembly order is compared by machine.** Pixel-identity is not the goal (platform idioms are respected) — the pixel domain is judged by the `visual-auditor` (a multimodal audit).
 
-### 프로젝트 파일
+Design parity is **opt-in**: it activates only when `.opencross.json` has a `design` key. Projects without it skip all design checks entirely (backward compatible / adopt-friendly). Add `design/tokens.json` and the `design` block later to enable it.
 
-| 파일 | 소유 | 역할 |
+### Three layers
+
+| Layer | What it guarantees | How | Violation types |
+|---|---|---|---|
+| D1 tokens | Color/spacing/radius/typography derive from a single source | tokens.json → **generate** both platforms' code + regeneration diff + hardcoded-value lint | `token_drift`, `hardcoded_design_value` |
+| D2 components | UI is composed only from design-system components | DS components are declared in a parity manifest (`parity/_design_system.json`) + a lint that forbids raw primitives | `restricted_primitive` (plus existing L1/L2/undeclared extended to the DS directory) |
+| D3 composition | Screens stack components in the same order | Extract the DS-component call sequence from each View/Screen → compare both sides | `composition_mismatch` |
+| D3+ visual | Equivalence of brand/hierarchy/spacing intent | Screenshot pairs (iOS snapshot-testing, Android Roborazzi) → visual-auditor | audit verdict (gate D) |
+
+### Token generation
+
+`design/tokens.json` is the single source of truth. `gen_tokens.py` (stdlib only, deterministic output) generates:
+- iOS → `<ios.source_dir>/DesignSystem/DesignTokens.swift`
+- Android → `<android.source_dir>/designsystem/DesignTokens.kt`
+
+Each generated file starts with the header line `// GENERATED by opencross gen_tokens — DO NOT EDIT`, which also serves as the lint-exclusion marker. When you change tokens, regenerate:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_tokens.py" --project-dir .
+```
+
+`check_parity` re-imports `gen_tokens` and compares the regenerated string against the disk file — any mismatch is a `token_drift`.
+
+### Design gate D (screenshots + visual audit)
+
+Runs between step 7 and step 8 of `/opencross:feature`, only for features that declare `screens[]` in their manifest:
+- iOS: SnapshotTesting (SwiftUI) → PNGs under `__Snapshots__/`
+- Android: Roborazzi + Robolectric (JVM rendering, no emulator) → PNGs under `app/build/outputs/roborazzi/`
+- `check_parity --design-screens` confirms both platforms' PNGs exist (`missing_screenshot`)
+- The pipeline hands the PNG pair to the **visual-auditor** agent (multimodal Read), which returns `VERDICT: PASS | FAIL` with per-item findings. Legitimate platform idioms (nav bars, system fonts, back affordance) pass.
+
+Features without `screens[]` skip gate D. Static design violations (`_design`) surface at gate C.
+
+### Design violation types
+
+`token_drift`, `hardcoded_design_value`, `restricted_primitive`, `composition_mismatch`, `missing_screenshot` — all reported under the `_design` group in the verifier's JSON output.
+
+### Hybrid enforcement
+
+- **During the pipeline** (`.opencross/state.json` active): on a parity violation the Stop hook **blocks** the session from ending and directs a fix.
+- **Otherwise**: violations are recorded in `.opencross/parity-debt.json` and only warned about — allowing an intentional staggered release (iOS first). Resolve via `/opencross:debt`.
+- **Other projects**: with no `.opencross.json`, the hook passes silently (no-op).
+- **Recovery**: if a session ends abnormally and leaves state behind, it is auto-marked stale after 2 hours. To release immediately, delete `.opencross/state.json`.
+
+### Project files
+
+| File | Owner | Role |
 |---|---|---|
-| `.opencross.json` | 프로젝트 | 소스 루트, scheme/모듈, 검증 수준 등 설정 (`init`이 생성) |
-| `parity/<feature>.json` | 파이프라인 | 피처별 파일·심볼·테스트 대응 계약 |
-| `specs/<feature>.md` | 파이프라인 | 플랫폼 중립 피처 스펙 |
-| `.opencross/` | 런타임 | state.json(파이프라인 상태), parity-debt.json(부채) — 커밋 대상 아님 |
+| `.opencross.json` | Project | Config: source roots, scheme/module, verification level, optional `design` block (`init` creates it) |
+| `design/tokens.json` | Project | Single source of truth for design tokens (optional; enables design parity) |
+| `parity/<feature>.json` | Pipeline | Per-feature file/symbol/test correspondence contract |
+| `parity/_design_system.json` | Pipeline | DS-component declarations (a regular manifest named `_design_system`) |
+| `specs/<feature>.md` | Pipeline | Platform-neutral feature spec |
+| `.opencross/` | Runtime | state.json (pipeline state), parity-debt.json (debt) — not committed |
 
-## 요구 환경
+## Requirements
 
-- macOS + Xcode (시뮬레이터 1개 이상), [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
-- Android SDK (기본 경로 `~/Library/Android/sdk` 자동 인식), Java는 Android Studio 내장 JBR 자동 폴백
-- Python 3.9+ (macOS 기본 python3로 충분 — 외부 패키지 불필요)
+- macOS + Xcode (at least one simulator), [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
+- Android SDK (default path `~/Library/Android/sdk` auto-detected); Java auto-falls-back to Android Studio's bundled JBR
+- Python 3.9+ (macOS's built-in python3 is enough — no external packages)
 
-## 살아있는 예제
+## Living example
 
-`demo/`는 이 플러그인 자신이 만든 산출물입니다: `init`으로 스캐폴딩한 DemoApp 모노레포에 counter 피처가 파이프라인 전체(L3 + 의미론 감사)를 통과한 상태 그대로 커밋돼 있습니다. `demo/parity/counter.json`이 manifest 계약의 실물 예시입니다.
+`demo/` is an artifact this plugin produced itself: a DemoApp monorepo scaffolded by `init`, with a counter feature committed exactly as it passed the whole pipeline (L3 + semantic audit). `demo/parity/counter.json` is a real example of the manifest contract. (The demo predates design parity and carries no `design` key, so it exercises the code-parity path.)
 
-## 한계 (v0.1)
+## Limitations
 
-- 스택 고정: SwiftUI + Jetpack Compose, 양쪽 MVVM. UIKit/XML 레거시는 미지원
-- 심볼 검사는 단어 경계 grep 수준 — 주석 속 동일 단어를 심볼로 오인할 수 있음 (의미론 감사가 보완)
-- CI 통합 없음 — 검증은 로컬에서 수행
+- Fixed stack: SwiftUI + Jetpack Compose, MVVM on both sides. UIKit/XML legacy is unsupported.
+- Symbol checks are word-boundary grep — an identical word inside a comment can be mistaken for a symbol (the semantic audit compensates).
+- No CI integration — verification runs locally.
+- Design parity spacing/padding lint is intentionally excluded (too noisy) — spacing intent is the visual-auditor's domain.

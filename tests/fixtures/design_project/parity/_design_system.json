@@ -1,0 +1,14 @@
+{
+  "feature": "_design_system",
+  "status": "complete",
+  "files": [
+    {
+      "ios": "DesignSystem/OXButton.swift",
+      "android": "designsystem/OXButton.kt",
+      "symbols": {
+        "ios": ["OXButton"],
+        "android": ["OXButton"]
+      }
+    }
+  ]
+}

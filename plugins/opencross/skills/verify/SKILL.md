@@ -31,6 +31,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_parity.py" --project-dir . [--featu
 ```
 Note: level 3 without `--skip-builds` runs `xcodebuild test` and `./gradlew` (minutes). If the user
 only wants a fast structural check, add `--skip-builds` or use level 1/2 and say so in your report.
+Add `--design-screens` to also verify screenshot PNGs exist (`missing_screenshot`) for manifests that
+declare `screens[]` — it requires the build outputs to already exist, so run it after a capture.
 
 Interpret exit codes:
 - `0` — all checks pass.
@@ -47,7 +49,9 @@ Parse the `--json` output and present a table grouped by feature. One row per vi
 
 Violation `type` values you will see: `missing_file`, `missing_symbol`, `missing_test`,
 `missing_test_file`, `build_failure`. For `build_failure`, show the platform and the captured tail of
-the build output.
+the build output. When the project has a `design` key, a `_design` group may also appear with
+`token_drift`, `hardcoded_design_value`, `restricted_primitive`, `composition_mismatch`, and (with
+`--design-screens`) `missing_screenshot`.
 
 If there are **no** violations, report success (feature(s) and level checked).
 

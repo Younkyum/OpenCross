@@ -423,5 +423,405 @@ class TestParityHookShellWrapper(FixtureCase):
         self.assertEqual(payload.get("decision"), "approve")
 
 
+# ---------------------------------------------------------------------------
+# v0.3 Design parity tests
+# ---------------------------------------------------------------------------
+
+GEN_TOKENS_SCRIPT = REPO_ROOT / "plugins" / "opencross" / "scripts" / "gen_tokens.py"
+
+
+def run_gen_tokens(*args):
+    """Run gen_tokens.py as a subprocess."""
+    return subprocess.run(
+        [sys.executable, str(GEN_TOKENS_SCRIPT)] + list(args),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+class TestDesignCheckSkip(FixtureCase):
+    """design 키가 없는 프로젝트는 디자인 검사를 완전히 건너뛴다."""
+
+    fixture = "pass_project"
+
+    def test_no_design_key_passes_unchanged(self):
+        result = run_cli("--project-dir", str(self.project_dir), "--all", "--level", "2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_no_design_key_json_no_design_violations(self):
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "pass")
+        self.assertNotIn("_design", payload.get("violations", {}))
+
+
+class TestDesignProjectBasePass(FixtureCase):
+    """design_project 픽스처는 변조 없이 전체 통과해야 한다."""
+
+    fixture = "design_project"
+
+    def test_all_checks_pass(self):
+        result = run_cli("--project-dir", str(self.project_dir), "--all", "--level", "2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_json_status_pass(self):
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "pass")
+
+
+class TestTokenDrift(FixtureCase):
+    fixture = "design_project"
+
+    def _swift_path(self):
+        return (
+            self.project_dir
+            / "ios/DemoApp/Sources/DesignSystem/DesignTokens.swift"
+        )
+
+    def _kotlin_path(self):
+        return (
+            self.project_dir
+            / "android/app/src/main/java/com/example/designsystem/DesignTokens.kt"
+        )
+
+    def test_corrupted_swift_detected(self):
+        path = self._swift_path()
+        path.write_text(path.read_text(encoding="utf-8") + "// extra\n", encoding="utf-8")
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("token_drift", types)
+
+    def test_corrupted_kotlin_detected(self):
+        path = self._kotlin_path()
+        path.write_text(path.read_text(encoding="utf-8") + "// extra\n", encoding="utf-8")
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("token_drift", types)
+
+    def test_missing_generated_file_detected(self):
+        self._swift_path().unlink()
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("token_drift", types)
+
+    def test_correct_generated_files_pass(self):
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "pass")
+
+
+class TestHardcodedDesignValue(FixtureCase):
+    fixture = "design_project"
+
+    def _view_path(self):
+        return (
+            self.project_dir
+            / "ios/DemoApp/Sources/Features/Sample/SampleView.swift"
+        )
+
+    def test_hardcoded_color_in_view_detected(self):
+        path = self._view_path()
+        content = path.read_text(encoding="utf-8")
+        path.write_text(
+            content.rstrip() + "\nlet _bad = Color(red: 1, green: 0, blue: 0)\n",
+            encoding="utf-8",
+        )
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("hardcoded_design_value", types)
+
+    def test_commented_color_not_detected(self):
+        path = self._view_path()
+        content = path.read_text(encoding="utf-8")
+        path.write_text(
+            content.rstrip() + "\n// Color(red: 1, green: 0, blue: 0)\n",
+            encoding="utf-8",
+        )
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 0)
+
+    def test_generated_file_excluded_from_hardcoded_scan(self):
+        # DesignTokens.swift has Color(hex: and .system(size: — must not flag
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "pass")
+
+
+class TestRestrictedPrimitive(FixtureCase):
+    fixture = "design_project"
+
+    def test_primitive_in_feature_view_detected(self):
+        view = (
+            self.project_dir
+            / "ios/DemoApp/Sources/Features/Sample/SampleView.swift"
+        )
+        content = view.read_text(encoding="utf-8")
+        view.write_text(
+            content.rstrip() + "\nButton(action: {}) { Text(\"raw\") }\n",
+            encoding="utf-8",
+        )
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("restricted_primitive", types)
+
+    def test_primitive_in_ds_dir_passes(self):
+        # OXButton.swift already wraps Button( inside DesignSystem/ — allowed
+        result = run_cli("--project-dir", str(self.project_dir), "--all", "--level", "2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_violation_includes_file_and_line(self):
+        view = (
+            self.project_dir
+            / "ios/DemoApp/Sources/Features/Sample/SampleView.swift"
+        )
+        content = view.read_text(encoding="utf-8")
+        view.write_text(
+            content.rstrip() + "\nButton(action: {}) { Text(\"raw\") }\n",
+            encoding="utf-8",
+        )
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        payload = json.loads(result.stdout)
+        viols = [
+            v for vs in payload["violations"].values()
+            for v in vs if v["type"] == "restricted_primitive"
+        ]
+        self.assertTrue(viols)
+        self.assertIn("file", viols[0])
+        self.assertIn("line", viols[0])
+
+
+class TestCompositionMismatch(FixtureCase):
+    fixture = "design_project"
+
+    def test_mismatched_sequence_detected(self):
+        view = (
+            self.project_dir
+            / "ios/DemoApp/Sources/Features/Sample/SampleView.swift"
+        )
+        screen = (
+            self.project_dir
+            / "android/app/src/main/java/com/example/features/sample/SampleScreen.kt"
+        )
+        view.write_text(
+            "import SwiftUI\nstruct SampleView: View {\n"
+            "    var body: some View {\n"
+            "        VStack {\n"
+            "            OXButton(\"First\")\n"
+            "            OXTitle(\"Hello\")\n"
+            "        }\n    }\n}\n",
+            encoding="utf-8",
+        )
+        screen.write_text(
+            "package com.example.features.sample\n"
+            "import androidx.compose.runtime.Composable\n"
+            "@Composable\nfun SampleScreen() {\n"
+            "    Column {\n"
+            "        OXTitle(\"Hello\")\n"
+            "        OXButton(\"First\")\n"
+            "    }\n}\n",
+            encoding="utf-8",
+        )
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        types = {v["type"] for vs in payload["violations"].values() for v in vs}
+        self.assertIn("composition_mismatch", types)
+
+    def test_matching_sequence_passes(self):
+        result = run_cli("--project-dir", str(self.project_dir), "--all", "--level", "2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_violation_includes_both_sequences(self):
+        view = (
+            self.project_dir
+            / "ios/DemoApp/Sources/Features/Sample/SampleView.swift"
+        )
+        screen = (
+            self.project_dir
+            / "android/app/src/main/java/com/example/features/sample/SampleScreen.kt"
+        )
+        view.write_text(
+            "import SwiftUI\nstruct SampleView: View {\n"
+            "    var body: some View { VStack { OXButton(\"A\") OXTitle(\"B\") } }\n}\n",
+            encoding="utf-8",
+        )
+        screen.write_text(
+            "package com.example.features.sample\n"
+            "import androidx.compose.runtime.Composable\n"
+            "@Composable\nfun SampleScreen() {\n"
+            "    Column { OXTitle(\"B\") OXButton(\"A\") }\n}\n",
+            encoding="utf-8",
+        )
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "2", "--json",
+        )
+        payload = json.loads(result.stdout)
+        viols = [
+            v for vs in payload["violations"].values()
+            for v in vs if v["type"] == "composition_mismatch"
+        ]
+        self.assertTrue(viols)
+        self.assertIn("ios_sequence", viols[0])
+        self.assertIn("android_sequence", viols[0])
+
+
+class TestUndeclaredInDSDir(FixtureCase):
+    fixture = "design_project"
+
+    def test_undeclared_ds_file_detected(self):
+        sneaky = (
+            self.project_dir
+            / "ios/DemoApp/Sources/DesignSystem/OXSneak.swift"
+        )
+        sneaky.write_text("struct OXSneak {}\n", encoding="utf-8")
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "1", "--json",
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        undeclared = payload["violations"].get("_undeclared", [])
+        self.assertTrue(
+            any(
+                v["type"] == "undeclared_file" and "OXSneak.swift" in v.get("relative", "")
+                for v in undeclared
+            ),
+            "OXSneak.swift in DS dir must be flagged as undeclared",
+        )
+
+    def test_generated_design_tokens_not_flagged(self):
+        # DesignTokens.swift has the generated header — must not be undeclared
+        result = run_cli(
+            "--project-dir", str(self.project_dir), "--all", "--level", "1", "--json",
+        )
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "pass")
+
+
+class TestDesignHookMode(FixtureCase):
+    fixture = "design_project"
+
+    def test_design_violation_recorded_as_debt(self):
+        swift_path = (
+            self.project_dir
+            / "ios/DemoApp/Sources/DesignSystem/DesignTokens.swift"
+        )
+        content = swift_path.read_text(encoding="utf-8")
+        swift_path.write_text(content + "// drift\n", encoding="utf-8")
+
+        result = run_cli("--project-dir", str(self.project_dir), "--hook-mode")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload.get("decision"), "approve")
+        debt = self.read_debt()
+        self.assertIsNotNone(debt)
+        self.assertIn("_design", debt)
+
+    def test_clean_design_project_hook_passes(self):
+        result = run_cli("--project-dir", str(self.project_dir), "--hook-mode")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload.get("continue"), payload)
+        self.assertIsNone(self.read_debt())
+
+    def test_hook_output_single_line(self):
+        swift_path = (
+            self.project_dir
+            / "ios/DemoApp/Sources/DesignSystem/DesignTokens.swift"
+        )
+        content = swift_path.read_text(encoding="utf-8")
+        swift_path.write_text(content + "// drift\n", encoding="utf-8")
+
+        result = run_cli("--project-dir", str(self.project_dir), "--hook-mode")
+        lines = [ln for ln in result.stdout.splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 1, "hook-mode must emit exactly one JSON line")
+        json.loads(lines[0])
+
+
+class TestGenTokensCLI(FixtureCase):
+    fixture = "design_project"
+
+    def test_check_mode_exit_0_when_up_to_date(self):
+        result = run_gen_tokens("--project-dir", str(self.project_dir), "--check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_check_mode_exit_1_when_swift_drift(self):
+        swift_path = (
+            self.project_dir
+            / "ios/DemoApp/Sources/DesignSystem/DesignTokens.swift"
+        )
+        content = swift_path.read_text(encoding="utf-8")
+        swift_path.write_text(content + "// drift\n", encoding="utf-8")
+        result = run_gen_tokens("--project-dir", str(self.project_dir), "--check")
+        self.assertEqual(result.returncode, 1)
+
+    def test_check_mode_exit_1_when_file_missing(self):
+        (
+            self.project_dir
+            / "ios/DemoApp/Sources/DesignSystem/DesignTokens.swift"
+        ).unlink()
+        result = run_gen_tokens("--project-dir", str(self.project_dir), "--check")
+        self.assertEqual(result.returncode, 1)
+
+    def test_write_mode_regenerates_files(self):
+        swift_path = (
+            self.project_dir
+            / "ios/DemoApp/Sources/DesignSystem/DesignTokens.swift"
+        )
+        swift_path.write_text("stale content\n", encoding="utf-8")
+        result = run_gen_tokens("--project-dir", str(self.project_dir))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # After write, check should pass
+        check_result = run_gen_tokens("--project-dir", str(self.project_dir), "--check")
+        self.assertEqual(check_result.returncode, 0)
+
+    def test_no_design_key_exits_3(self):
+        import shutil
+        # Use pass_project which has no design key
+        with tempfile.TemporaryDirectory(prefix="opencross-test-") as tmp:
+            project = Path(tmp) / "project"
+            shutil.copytree(FIXTURES / "pass_project", project)
+            result = run_gen_tokens("--project-dir", str(project))
+            self.assertEqual(result.returncode, 3)
+
+
 if __name__ == "__main__":
     unittest.main()

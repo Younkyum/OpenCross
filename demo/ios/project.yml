@@ -1,5 +1,10 @@
 name: DemoApp
 
+packages:
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    from: 1.17.0
+
 options:
   deploymentTarget:
     iOS: "17.0"
@@ -38,3 +43,4 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.opencross.demoapp.tests
     dependencies:
       - target: DemoApp
+      - package: SnapshotTesting

@@ -42,5 +42,12 @@
       "ios":     { "file": "CounterViewModelTests.swift", "name": "testResetReturnsCountToZero" },
       "android": { "file": "CounterViewModelTest.kt",     "name": "resetReturnsCountToZero" }
     }
+  ],
+  "screens": [
+    {
+      "name": "testCounterMain",
+      "ios": "DemoApp/Tests/CounterSnapshotTests.swift",
+      "android": "CounterScreenshotTest.counterMain"
+    }
   ]
 }

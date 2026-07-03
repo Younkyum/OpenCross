@@ -48,7 +48,16 @@ Copy the template trees into place:
 - `${CLAUDE_PLUGIN_ROOT}/templates/ios/`     -> `./ios/`
 - `${CLAUDE_PLUGIN_ROOT}/templates/android/` -> `./android/`
 - `${CLAUDE_PLUGIN_ROOT}/templates/project/` -> repo root (this brings `opencross.json.template`,
-  `parity/.gitkeep`, `specs/README.md`).
+  `parity/.gitkeep`, `specs/README.md`, and `design/tokens.json`).
+
+The templates already carry the design-parity scaffolding, so nothing extra is needed to enable it:
+- `design/tokens.json` — the single source of truth for design tokens (from the project template).
+- iOS design-system directory `ios/<App>/Sources/DesignSystem/` with `DesignTokens.swift` (generated)
+  and example DS components (e.g. `OXButton.swift`), plus `Tests/SnapshotSmokeTests.swift`.
+- Android design-system directory `android/app/src/main/java/<pkg>/designsystem/` with `DesignTokens.kt`
+  (generated) and mirrored DS components (e.g. `OXButton.kt`), plus a `ScreenshotSmokeTest.kt` (Roborazzi).
+- The `opencross.json.template` already includes a `design` block (tokens path, DS dirs,
+  `component_prefix`, `restricted_primitives`).
 
 ### 3. Substitute placeholders
 Across every copied file, replace:
@@ -96,13 +105,26 @@ directories that now exist. Remove the leftover `opencross.json.template` file.
 ### 8. Ensure working dirs exist
 `parity/` and `specs/` should now exist from the project template. If either is missing, create it.
 
-### 9. Verify
+### 9. Regenerate design tokens
+Because `.opencross.json` now carries a `design` block, the verifier enforces that the generated
+`DesignTokens.swift` / `DesignTokens.kt` match `design/tokens.json` exactly (`token_drift`). Regenerate
+them from the token source so the on-disk files are authoritative:
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_tokens.py" --project-dir .
+```
+This writes `<ios.source_dir>/DesignSystem/DesignTokens.swift` and
+`<android.source_dir>/designsystem/DesignTokens.kt` (each with the `// GENERATED …` header). Never edit
+those files by hand — whenever `design/tokens.json` changes, rerun this command to regenerate, and
+`--check` (no writes, exit 1 on drift) verifies they are current.
+
+### 10. Verify
 Run the engine at L1 and confirm a clean baseline (no manifests yet -> zero violations):
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_parity.py" --project-dir . --all --level 1
 ```
 This must exit `0`. If it exits `3`, `.opencross.json` is missing or malformed — fix and rerun. If it
-exits `1`, a manifest already references files that do not exist — resolve before finishing.
+exits `1`, a manifest already references files that do not exist, or a design check failed (e.g.
+`token_drift` — rerun `gen_tokens.py`) — resolve before finishing.
 
 ---
 
@@ -141,6 +163,12 @@ Assemble the config from discovered + confirmed values, matching this exact shap
 }
 ```
 Ask the user which `verification_level` (1/2/3) they want; default 3.
+
+**Design parity is optional in adopt mode.** Do **not** add a `design` block unless the user asks — a
+config without it skips all design checks (fully backward compatible). To activate design parity later,
+the user adds `design/tokens.json`, adds a `design` block to `.opencross.json` (tokens path, DS dirs,
+`component_prefix`, `restricted_primitives`), and runs
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_tokens.py" --project-dir .` to generate the token files.
 
 ### 4. Create working dirs
 Create `parity/` and `specs/` at the repo root if they do not exist. Do not touch existing code.

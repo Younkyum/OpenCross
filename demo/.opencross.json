@@ -15,5 +15,15 @@
     "package": "com.opencross.demoapp",
     "source_dir": "android/app/src/main/java/com/opencross/demoapp",
     "test_dir": "android/app/src/test/java/com/opencross/demoapp"
+  },
+  "design": {
+    "tokens": "design/tokens.json",
+    "ios_designsystem_dir": "DesignSystem",
+    "android_designsystem_dir": "designsystem",
+    "component_prefix": "OX",
+    "restricted_primitives": {
+      "ios": ["Button", "TextField", "Toggle", "Slider"],
+      "android": ["Button", "TextField", "Switch", "Slider", "Card"]
+    }
   }
 }

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "verification_level": 2,
+  "ios": {
+    "root": "ios",
+    "app_name": "DemoApp",
+    "scheme": "DemoApp",
+    "source_dir": "ios/DemoApp/Sources",
+    "test_dir": "ios/DemoApp/Tests",
+    "simulator": "iPhone 17 Pro"
+  },
+  "android": {
+    "root": "android",
+    "module": "app",
+    "package": "com.example",
+    "source_dir": "android/app/src/main/java/com/example",
+    "test_dir": "android/app/src/test/java/com/example"
+  },
+  "design": {
+    "tokens": "design/tokens.json",
+    "ios_designsystem_dir": "DesignSystem",
+    "android_designsystem_dir": "designsystem",
+    "component_prefix": "OX",
+    "restricted_primitives": {
+      "ios": ["Button", "TextField", "Toggle", "Slider"],
+      "android": ["Button", "TextField", "Switch", "Slider", "Card"]
+    }
+  }
+}

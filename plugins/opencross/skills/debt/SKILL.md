@@ -21,8 +21,8 @@ Confirm `./.opencross.json` exists. If not, tell the user to run **`/opencross:i
 
 ## Step 1 — Read the debt file
 
-Read `.opencross/parity-debt.json`. If the file is absent or an empty object, report **"부채 없음 / no
-parity debt"** (in the user's language) and stop.
+Read `.opencross/parity-debt.json`. If the file is absent or an empty object, report **"no parity
+debt"** (in the user's language) and stop.
 
 ## Step 2 — Report the debt
 

@@ -19,6 +19,7 @@ Agents (invoke with the Task tool, `subagent_type` exactly as shown):
 - `opencross:ios-developer`
 - `opencross:android-developer`
 - `opencross:parity-auditor`
+- `opencross:visual-auditor` (design gate D only — multimodal screenshot audit)
 
 The feature name comes from the user's argument (e.g. `/opencross:feature counter` -> `counter`). If
 no name is given, ask for one. Use it verbatim as `<feature>` throughout.
@@ -112,6 +113,12 @@ On violations, for **each** violation delegate the fix to the agent for the offe
 (`ios` -> `opencross:ios-developer`, `android` -> `opencross:android-developer`), then rerun gate C.
 **Max 3 attempts** on gate C on its own. See the shared cap below for the combined 6-7 limit.
 
+**Static design violations surface here too.** If the project config has a `design` key, the JSON
+carries a `_design` group with any `token_drift`, `hardcoded_design_value`, `restricted_primitive`, or
+`composition_mismatch` violations. Route each to its platform agent (a `token_drift` means the
+generated `DesignTokens.*` is stale — the fix is to rerun `gen_tokens.py`, not hand-editing).
+`composition_mismatch` reports both call sequences — align the offending side to the other's order.
+
 ## Step 7 — Semantic audit
 
 Delegate to `opencross:parity-auditor` (read-only) via the Task tool. Pass the spec, the manifest, and
@@ -124,6 +131,39 @@ Caps for the 6-7 region:
 - `parity-auditor` runs **at most 2 times**.
 - The **combined 6-7 loop runs at most 6 times total**. **Do not reset this counter** on re-entry.
 - If either cap is hit without a clean PASS, go to **Cap-exceeded**.
+
+## Step 7.5 — Gate D (design screenshots + visual audit)
+
+Runs **only** when the project config has a `design` key **and** the manifest declares a non-empty
+`screens[]` array. If either is absent, **skip gate D entirely** and go to step 8.
+
+Each `screens[]` entry is `{ "name": "<snake_case>", "ios": "<Tests test path>", "android": "<test name>" }`.
+For the feature's declared screens:
+
+1. **Generate the iOS screenshot(s).** From the iOS root, run the SnapshotTesting test(s) (prefer
+   `run_in_background`):
+   ```
+   xcodebuild test -scheme <ios.scheme> -destination 'platform=iOS Simulator,name=<ios.simulator>' -only-testing:<screens[].ios>
+   ```
+   PNGs land under `__Snapshots__/`.
+2. **Generate the Android screenshot(s).** From the Android root:
+   ```
+   ./gradlew :<android.module>:recordRoborazziDebug
+   ```
+   (Source `env.sh` first if `JAVA_HOME` is unset.) PNGs land under `app/build/outputs/roborazzi/`.
+3. **Confirm both PNGs exist** with the design-screens check:
+   ```
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_parity.py" --project-dir . --feature <feature> --level <verification_level> --design-screens --json
+   ```
+   A `missing_screenshot` violation means a capture did not run — fix the test and re-capture. Only
+   proceed once both sides' PNGs are present.
+4. **Visual audit.** For each screen, delegate to `opencross:visual-auditor` via the Task tool, passing
+   the **iOS PNG path and the Android PNG path** (and the screen name; optionally `design/tokens.json`).
+   It returns `VERDICT: PASS | FAIL` with per-item findings (`screen`, `issue`, `fix direction`).
+   - **PASS** -> gate D passes; advance to step 8.
+   - **FAIL** -> delegate each finding's fix to the offending platform's agent, re-capture the affected
+     screenshot(s), then re-audit. **Max 2 attempts** on gate D. If still FAIL after 2, go to
+     **Cap-exceeded** (record the visual findings as the failure summary).
 
 ## Step 8 — Complete
 
